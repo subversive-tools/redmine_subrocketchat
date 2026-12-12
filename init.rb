@@ -49,10 +49,14 @@ require_relative 'lib/redmine_subrocketchat/project_patch'
 require_relative 'lib/redmine_subrocketchat/member_patch'
 require_relative 'lib/redmine_subrocketchat/issue_patch'
 
-# Set up model patches, legacy settings migration, and default role permissions inside `to_prepare`
-Rails.configuration.to_prepare do
+# Set up model patches, legacy settings migration, and default role permissions.
+apply_subrocketchat_patches = lambda do
   Project.include(RedmineSubrocketchat::ProjectPatch) unless Project.included_modules.include?(RedmineSubrocketchat::ProjectPatch)
   Member.include(RedmineSubrocketchat::MemberPatch) unless Member.included_modules.include?(RedmineSubrocketchat::MemberPatch)
+  MemberRole.include(RedmineSubrocketchat::MemberRolePatch) unless MemberRole.included_modules.include?(RedmineSubrocketchat::MemberRolePatch)
+  User.include(RedmineSubrocketchat::UserPatch) unless User.included_modules.include?(RedmineSubrocketchat::UserPatch)
+  Role.include(RedmineSubrocketchat::RolePatch) unless Role.included_modules.include?(RedmineSubrocketchat::RolePatch)
+  EnabledModule.include(RedmineSubrocketchat::EnabledModulePatch) unless EnabledModule.included_modules.include?(RedmineSubrocketchat::EnabledModulePatch)
   Issue.include(RedmineSubrocketchat::IssuePatch) unless Issue.included_modules.include?(RedmineSubrocketchat::IssuePatch)
 
   begin
@@ -62,4 +66,14 @@ Rails.configuration.to_prepare do
   rescue StandardError => e
     Rails.logger.warn("Subrocketchat init: Setup warning (#{e.message})")
   end
+end
+
+if defined?(Redmine::PluginLoader)
+  # Redmine >= 5 (Redmine::PluginLoader): init.rb is itself executed inside Rails' `to_prepare` phase
+  # (on boot and on every code reload). A nested `to_prepare` registered from here would never run
+  # in production, so apply the patches right away.
+  apply_subrocketchat_patches.call
+else
+  # Redmine 4: init.rb runs during initialization, models are only safe to touch in `to_prepare`.
+  Rails.configuration.to_prepare(&apply_subrocketchat_patches)
 end

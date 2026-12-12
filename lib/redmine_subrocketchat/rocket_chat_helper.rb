@@ -364,28 +364,49 @@ module RedmineSubrocketchat
         end
       end
 
-      # Synchronizes Redmine project members with the Rocket.Chat channel
+      # Public: Returns true if the (active) user belongs into the project's chat channel.
+      # Evaluated on the user's roles only, so closed projects keep their members
+      # (Project#allows_to? would deny non read-only permissions on closed projects).
+      def chat_member?(user, project)
+        return false if user.nil? || user.anonymous? || project.nil? || project.archived?
+        return false unless user.active?
+        return false unless project.module_enabled?(:rocket_chat)
+
+        user.roles_for_project(project).any? { |role| role.member? && role.allowed_to?(:access_chat) }
+      end
+
+      # Synchronizes Redmine project members with the Rocket.Chat channel (adds missing, removes obsolete members)
       def sync_members_to_channel(project, channel_name, room_id: nil)
         log("Synchronizing members for channel '#{channel_name}'", context: project.identifier)
         room_id ||= get_channel_id(channel_name)
         return log("Failed to retrieve room ID for channel '#{channel_name}'", level: :error, context: project.identifier) unless room_id
 
-        current_members = fetch_channel_members(room_id)
+        entries = fetch_channel_member_entries(room_id)
+        bot_id = plugin_settings['rocket_chat_user_id'].to_s
+        current_by_login = {}
+        entries.each do |entry|
+          next if entry['_id'].to_s == bot_id || entry['username'].to_s.casecmp('redmine_bot').zero?
+
+          current_by_login[entry['username'].to_s.downcase] = entry['username'].to_s
+        end
+
         project_users = project.members
+                               .includes(:principal)
                                .map(&:user)
                                .compact
-                               .reject(&:anonymous?)
-                               .select { |u| u.allowed_to?(:access_chat, project) }
-        admin_logins = User.active.where(admin: true).pluck(:login)
-        project_logins = project_users.map(&:login)
+                               .uniq
+                               .select { |u| chat_member?(u, project) }
+        keep_logins = project_users.map { |u| u.login.downcase }
+        keep_logins += User.active.where(admin: true).pluck(:login).map(&:downcase)
 
-        (current_members - project_logins - admin_logins - ['redmine_bot']).each do |member_login|
+        (current_by_login.keys - keep_logins).each do |login_down|
+          member_login = current_by_login[login_down]
           log("Removing user '#{member_login}' from channel '#{channel_name}'", context: project.identifier)
           remove_member_from_channel(member_login, channel_name, room_id: room_id)
         end
 
         project_users.each do |user|
-          next if current_members.include?(user.login)
+          next if current_by_login.key?(user.login.downcase)
 
           log("Adding user '#{user.login}' to channel '#{channel_name}'", context: project.identifier)
           add_member_to_channel(user, channel_name, room_id: room_id)
@@ -397,13 +418,28 @@ module RedmineSubrocketchat
         get_channel_id(channel_name).present?
       end
 
-      # Fetches the members of a Rocket.Chat channel
+      # Fetches the members (usernames) of a Rocket.Chat channel
       def fetch_channel_members(room_id)
-        response = execute_request(
-          "groups.members?roomId=#{URI.encode_www_form_component(room_id)}",
-          http_method: Net::HTTP::Get
-        )
-        response&.dig('members')&.map { |member| member['username'] } || []
+        fetch_channel_member_entries(room_id).map { |member| member['username'] }
+      end
+
+      # Fetches all member entries ({'_id', 'username', ...}) of a Rocket.Chat private group (paginated)
+      def fetch_channel_member_entries(room_id)
+        entries = []
+        offset = 0
+        count = 100
+        loop do
+          response = execute_request(
+            "groups.members?roomId=#{URI.encode_www_form_component(room_id)}&count=#{count}&offset=#{offset}",
+            http_method: Net::HTTP::Get
+          )
+          batch = response&.dig('members') || []
+          entries.concat(batch)
+          total = response&.dig('total').to_i
+          offset += batch.size
+          break if batch.empty? || offset >= total || batch.size < 1
+        end
+        entries
       end
 
       # Validates that all required settings are present

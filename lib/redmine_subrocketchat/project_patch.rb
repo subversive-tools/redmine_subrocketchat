@@ -30,7 +30,7 @@ module RedmineSubrocketchat
       return unless RedmineSubrocketchat::RocketChatHelper.configured?
 
       if enabled_modules.map(&:name).include?('rocket_chat')
-        RedmineSubrocketchat::RocketChatHelper.sync_channel_and_members(self)
+        RedmineSubrocketchat::MemberSync.schedule(id)
       end
     end
 
