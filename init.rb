@@ -7,7 +7,7 @@ Redmine::Plugin.register :redmine_subrocketchat do
   name 'Subrocketchat'
   author 'Stefan Mischke'
   description 'Seamless Rocket.Chat integration for Redmine via EmbeddedChat — featuring a persistent resizable sidebar, #issue live autocomplete, per-issue chat threads, and automatic channel/member synchronization.'
-  version '2.0.0'
+  version '2.0.1'
   url 'https://github.com/subversive-tools/redmine_subrocketchat'
   author_url 'https://github.com/modoq'
   requires_redmine version_or_higher: '4.0.0'

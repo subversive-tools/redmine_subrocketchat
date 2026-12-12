@@ -2,6 +2,24 @@
 
 All notable changes to **Redmine Subrocketchat** (`redmine_subrocketchat`, formerly `redmine_rocketchat`) are documented in this file.
 
+## [2.0.1] - 2026-12-12
+
+### Fixed
+- **Model patches were never loaded on Redmine >= 5**: Redmine's `PluginLoader` executes `init.rb` inside Rails' `to_prepare` phase, so the nested `to_prepare` block in `init.rb` never ran in production. Member synchronization, channel creation/removal on module changes and issue threads silently did nothing. Patches are now applied directly on Redmine >= 5 (and via `to_prepare` on Redmine 4).
+- **Incomplete member lists**: `groups.members` is now paginated; previously only the first 50 channel members were read, so larger channels were reconciled incorrectly.
+- The API bot user (matched by its user id) and active Redmine admins are never removed from project channels.
+- Logins are compared case-insensitively between Redmine and Rocket.Chat.
+- Members of closed projects are kept; locked users are removed.
+
+### Changed
+- **Member synchronization reworked** into a debounced, project-wide reconciliation that is triggered by changes to project members, member roles (including group memberships and inherited roles), users (lock/unlock, login change), roles (`access_chat` permission) and the project module. Previously only direct changes to a member record were synchronized.
+
+### Added
+- Unit tests for the member synchronization with an in-memory fake Rocket.Chat API (`test/`), passing on Redmine 4, 5, 6 and 7.
+
+### Upgrade notes
+- After upgrading, existing channels are only reconciled on the next membership change of the respective project. Note that the reconciliation removes channel members that are not project members with the `access_chat` permission (e.g. users added manually in Rocket.Chat) and, unless `auto_create_users` is disabled, creates missing Rocket.Chat accounts.
+
 ## [2.0.0] - 2026-11-22
 
 ### Added

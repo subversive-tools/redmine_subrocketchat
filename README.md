@@ -1,6 +1,6 @@
 # Redmine Subrocketchat Plugin
 
-![Version](https://img.shields.io/badge/version-2.0.0-blue.svg)
+![Version](https://img.shields.io/badge/version-2.0.1-blue.svg)
 ![Redmine](https://img.shields.io/badge/Redmine-4.x%20%7C%205.x%20%7C%206.x%20%7C%207.x-red.svg?logo=redmine)
 ![Rocket.Chat](https://img.shields.io/badge/Rocket.Chat-6.x%20%7C%207.x%20%7C%208.x-F5455C.svg?logo=rocketchat)
 ![License](https://img.shields.io/badge/license-MIT-green.svg)
