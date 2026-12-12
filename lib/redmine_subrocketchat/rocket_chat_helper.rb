@@ -211,7 +211,7 @@ module RedmineSubrocketchat
         if project
           channel_name = channel_name_for(project)
           room_id = get_or_create_project_room_id(project)
-          if room_id && (user.allowed_to?(:access_chat, project) || project.users.include?(user) || user.admin?) && rc_user_id.present?
+          if room_id && chat_member?(user, project) && rc_user_id.present?
             current_members = fetch_channel_members(room_id)
             manage_channel_user(:add, user.login, channel_name, room_id: room_id) unless current_members.include?(user.login)
           end
@@ -332,6 +332,29 @@ module RedmineSubrocketchat
         "#{protocol}://#{host}"
       end
 
+      # Public: Returns true if the (active) user belongs into the project's chat channel:
+      # the user must be a project member (directly, via a group or inherited) with a role that grants :access_chat.
+      # Redmine administrators are NOT implicitly chat members; they need a project membership like everybody else.
+      # Evaluated on the user's roles only, so closed projects keep their members
+      # (Project#allows_to? would deny non read-only permissions on closed projects).
+      def chat_member?(user, project)
+        return false if user.nil? || user.anonymous? || project.nil? || project.archived?
+        return false unless user.active?
+        return false unless project.module_enabled?(:rocket_chat)
+
+        user.roles_for_project(project).any? { |role| role.member? && role.allowed_to?(:access_chat) }
+      end
+
+      # Public: Returns true if the chat UI (sidebar, menu tab, chat page, session/proxy endpoints) may be used.
+      # Once configured, only chat members get the UI. While unconfigured, only admins see it (setup hint).
+      def chat_ui_allowed?(user, project)
+        if configured?
+          chat_member?(user, project)
+        else
+          user.present? && user.admin? && project&.module_enabled?(:rocket_chat)
+        end
+      end
+
       private
 
       def resolve_user(user_or_username)
@@ -364,17 +387,6 @@ module RedmineSubrocketchat
         end
       end
 
-      # Public: Returns true if the (active) user belongs into the project's chat channel.
-      # Evaluated on the user's roles only, so closed projects keep their members
-      # (Project#allows_to? would deny non read-only permissions on closed projects).
-      def chat_member?(user, project)
-        return false if user.nil? || user.anonymous? || project.nil? || project.archived?
-        return false unless user.active?
-        return false unless project.module_enabled?(:rocket_chat)
-
-        user.roles_for_project(project).any? { |role| role.member? && role.allowed_to?(:access_chat) }
-      end
-
       # Synchronizes Redmine project members with the Rocket.Chat channel (adds missing, removes obsolete members)
       def sync_members_to_channel(project, channel_name, room_id: nil)
         log("Synchronizing members for channel '#{channel_name}'", context: project.identifier)
@@ -397,7 +409,6 @@ module RedmineSubrocketchat
                                .uniq
                                .select { |u| chat_member?(u, project) }
         keep_logins = project_users.map { |u| u.login.downcase }
-        keep_logins += User.active.where(admin: true).pluck(:login).map(&:downcase)
 
         (current_by_login.keys - keep_logins).each do |login_down|
           member_login = current_by_login[login_down]

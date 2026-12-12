@@ -7,7 +7,7 @@ Redmine::Plugin.register :redmine_subrocketchat do
   name 'Subrocketchat'
   author 'Stefan Mischke'
   description 'Seamless Rocket.Chat integration for Redmine via EmbeddedChat — featuring a persistent resizable sidebar, #issue live autocomplete, per-issue chat threads, and automatic channel/member synchronization.'
-  version '2.0.1'
+  version '2.0.2'
   url 'https://github.com/subversive-tools/redmine_subrocketchat'
   author_url 'https://github.com/modoq'
   requires_redmine version_or_higher: '4.0.0'
@@ -19,13 +19,13 @@ Redmine::Plugin.register :redmine_subrocketchat do
     }
   end
 
-  # Add Rocket.Chat tab in the project menu (hidden for non-admin users while Rocket.Chat is not configured yet)
+  # Add Rocket.Chat tab in the project menu (chat members only; admins only while Rocket.Chat is not configured yet)
   menu :project_menu, :rocket_chat,
        { controller: 'rocket_chat', action: 'show' },
        caption: proc { I18n.t('rocketchat.init.menu_caption', default: 'Chat') },
        after: :wiki,
        param: :project_id,
-       if: proc { |_project| RedmineSubrocketchat::RocketChatHelper.configured? || User.current.admin? }
+       if: proc { |project| RedmineSubrocketchat::RocketChatHelper.chat_ui_allowed?(User.current, project) }
 
   # Plugin settings (visible in the Redmine admin panel)
   settings default: {

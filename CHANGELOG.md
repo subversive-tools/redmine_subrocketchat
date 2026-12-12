@@ -2,6 +2,19 @@
 
 All notable changes to **Redmine Subrocketchat** (`redmine_subrocketchat`, formerly `redmine_rocketchat`) are documented in this file.
 
+## [2.0.2] - 2026-12-12
+
+### Changed
+- **Channels now mirror the Redmine project members exactly.** Redmine administrators are no longer treated as implicit chat members:
+  - They are no longer auto-invited into a project's private Rocket.Chat group just by opening the project (login token, proxy login and `rooms.info` auto-invite).
+  - The member reconciliation no longer keeps administrators that are not project members with a role granting `access_chat`; they are removed on the next reconciliation of the project.
+  - The chat sidebar, the *Chat* project menu tab, the issue *Chat* link and all chat endpoints (session, proxy, issues, threads) are only available to chat members. While the plugin is not configured yet, administrators still see the chat UI with the setup hint.
+  - Administrators who should take part in a project chat need a project membership with a chat role, like everybody else.
+- The Rocket.Chat account used in EmbeddedChat must match the Redmine user (login or e-mail) before it is auto-invited; the previous bypass for administrators was removed.
+
+### Upgrade notes
+- Administrator accounts that were previously auto-invited stay in the channels until the next membership change of the respective project triggers a reconciliation.
+
 ## [2.0.1] - 2026-12-12
 
 ### Fixed

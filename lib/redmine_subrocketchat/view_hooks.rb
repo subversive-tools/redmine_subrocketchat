@@ -2,12 +2,11 @@
 
 module RedmineSubrocketchat
   class ViewHooks < Redmine::Hook::ViewListener
-    # Checks whether the current user is allowed to see Rocket.Chat (respecting Redmine permissions and Subsimplify)
-    # While Rocket.Chat is not configured yet, hide the sidebar/chat UI completely for non-admin users.
+    # Checks whether the current user is allowed to see Rocket.Chat (chat members only, respecting Subsimplify).
+    # While Rocket.Chat is not configured yet, only admins see the chat UI (with a setup hint).
     def rocket_chat_allowed?(project)
       return false unless project&.module_enabled?(:rocket_chat)
-      return false unless User.current.allowed_to?(:access_chat, project)
-      return false unless RedmineSubrocketchat::RocketChatHelper.configured? || User.current.admin?
+      return false unless RedmineSubrocketchat::RocketChatHelper.chat_ui_allowed?(User.current, project)
 
       if defined?(RedmineSubsimplify::Configuration) && RedmineSubsimplify::Configuration.simplified_user?
         return false unless RedmineSubsimplify::Configuration.allowed_modules.include?('rocket_chat')

@@ -32,6 +32,12 @@ class MemberSyncTest < ActiveSupport::TestCase
     FakeRocketChat.current = nil
   end
 
+  # Sets the admin flag without callbacks: Redmine 4 would otherwise enqueue a security notification mail
+  # that cannot be deserialized in the fixture-less test database.
+  def generate_admin
+    User.generate!.tap { |u| u.update_column(:admin, true) }.reload
+  end
+
   def add_member(user, *roles, project: @project)
     Member.create!(project: project, principal: user, role_ids: roles.map(&:id))
   end
@@ -125,14 +131,71 @@ class MemberSyncTest < ActiveSupport::TestCase
     assert_equal [@user.login, late.login].sort, @fake.usernames
   end
 
-  test 'the bot and administrators are never kicked' do
-    admin = User.generate!(admin: true)
+  test 'the bot is never kicked' do
+    add_member(@user, @chat_role)
+
+    Helper.sync_channel_and_members(@project)
+    assert_includes @fake.members.map { |m| m['_id'] }, FakeRocketChat::BOT_ID
+  end
+
+  test 'administrators without a chat membership are kicked' do
+    admin = generate_admin
     @fake.add_member(admin.login)
     add_member(@user, @chat_role)
 
     Helper.sync_channel_and_members(@project)
-    assert_includes @fake.usernames, admin.login
-    assert_includes @fake.members.map { |m| m['_id'] }, FakeRocketChat::BOT_ID
+    assert_equal [@user.login], @fake.usernames
+  end
+
+  test 'administrators with a chat membership stay in the channel' do
+    admin = generate_admin
+    add_member(admin, @chat_role)
+
+    Helper.sync_channel_and_members(@project)
+    assert_equal [admin.login], @fake.usernames
+  end
+
+  test 'administrators who are members without a chat role are kicked' do
+    admin = generate_admin
+    @fake.add_member(admin.login)
+    add_member(admin, @plain_role)
+
+    Helper.sync_channel_and_members(@project)
+    assert_equal [], @fake.usernames
+  end
+
+  test 'opening the chat (login token) does not invite administrators without a chat membership' do
+    admin = generate_admin
+    @fake.add_user(admin.login)
+
+    Helper.create_user_login_token(admin, project: @project)
+    assert_equal [], @fake.usernames
+  end
+
+  test 'opening the chat (login token) invites chat members that are missing in the channel' do
+    member = add_member(@user, @chat_role)
+    @fake.members.reject! { |m| m['username'] == @user.login }
+    assert_equal [], @fake.usernames
+
+    Helper.create_user_login_token(member.user, project: @project)
+    assert_equal [@user.login], @fake.usernames
+  end
+
+  test 'chat UI access: chat members only, administrators only while unconfigured' do
+    admin = generate_admin
+    plain = User.generate!
+    add_member(@user, @chat_role)
+    add_member(plain, @plain_role)
+
+    assert Helper.chat_ui_allowed?(@user, @project)
+    assert_not Helper.chat_ui_allowed?(plain, @project)
+    assert_not Helper.chat_ui_allowed?(admin, @project)
+    assert_not Helper.chat_ui_allowed?(User.anonymous, @project)
+
+    Setting.plugin_redmine_subrocketchat = Setting.plugin_redmine_subrocketchat.merge('rocket_chat_token' => '')
+    Setting.clear_cache if Setting.respond_to?(:clear_cache)
+    assert Helper.chat_ui_allowed?(admin, @project)
+    assert_not Helper.chat_ui_allowed?(@user, @project)
   end
 
   test 'unknown Rocket.Chat members are removed, matching is case-insensitive' do

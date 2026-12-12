@@ -5,6 +5,7 @@ class RocketChatController < ApplicationController
   before_action :require_admin, only: [:admin_setup]
   before_action :ensure_legacy_settings_migrated
   before_action :find_project, :authorize, except: [:admin_setup]
+  before_action :require_chat_ui_access, except: [:admin_setup]
 
   # Strict allowlist of Rocket.Chat REST API endpoints that EmbeddedChat may call through the proxy.
   # Any other endpoint (e.g. users.list, users.create, users.setActiveStatus, groups.listAll, settings/*, etc.) is rejected with 403 Forbidden.
@@ -102,7 +103,6 @@ class RocketChatController < ApplicationController
   ].freeze
 
   def show
-    return render_403 if !RedmineSubrocketchat::RocketChatHelper.configured? && !User.current.admin?
     # Renders app/views/rocket_chat/show.html.erb
   end
 
@@ -563,12 +563,11 @@ class RocketChatController < ApplicationController
   end
 
   # Verifies that the authenticated Rocket.Chat user (`me_hash`) matches the currently logged-in Redmine user (`User.current`)
-  # by login/username or email address (or that `User.current` is a Redmine administrator).
+  # by login/username or email address.
   # This prevents a project member from logging into EmbeddedChat with an external colleague's Rocket.Chat credentials
   # to have the bot auto-invite that external Rocket.Chat account into the private project group.
   def rc_user_matches_current_redmine_user?(me_hash)
     return false unless User.current&.logged?
-    return true if User.current.admin?
     return false unless me_hash.is_a?(Hash)
 
     rc_username = me_hash['username'].to_s.strip
@@ -886,6 +885,16 @@ class RocketChatController < ApplicationController
 
   def find_project
     @project = Project.find(params[:project_id])
+  end
+
+  # Only chat members (project members with a role granting :access_chat) may use the chat.
+  # Redmine admins pass `authorize` in every project, so membership is checked explicitly here;
+  # otherwise merely opening a project would auto-invite every admin into its private Rocket.Chat group.
+  def require_chat_ui_access
+    return true if RedmineSubrocketchat::RocketChatHelper.chat_ui_allowed?(User.current, @project)
+
+    render_403
+    false
   end
 
   def ensure_legacy_settings_migrated
